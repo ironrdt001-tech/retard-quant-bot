@@ -53,7 +53,12 @@ class Notifier:
             resp.raise_for_status()
             return True
         except httpx.HTTPError as exc:
-            logger.error("Telegram send failed: %s", exc)
+            safe_err = (
+                str(exc).replace(self.settings.telegram_bot_token, "<REDACTED>")
+                if self.settings.telegram_bot_token
+                else str(exc)
+            )
+            logger.error("Telegram send failed: %s", safe_err)
             return False
 
     async def notify_signal_passed(

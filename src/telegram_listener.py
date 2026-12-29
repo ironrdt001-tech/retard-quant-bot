@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import datetime, time
 from typing import Any, Awaitable, Callable
@@ -164,29 +165,43 @@ async def run_telegram_listener(
     stop_event: asyncio.Event,
     *,
     now_fn: Callable[[], datetime] | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> None:
     """Long-poll Telegram getUpdates for interactive commands and inline buttons."""
     if not settings.telegram_enabled:
         return
 
-    base_url = f"https://api.telegram.org/bot{settings.telegram_bot_token}"
+    token = settings.telegram_bot_token
+    base_url = f"https://api.telegram.org/bot{token}"
     offset: int | None = None
     conflict_logged = False
+    owns_client = http_client is None
+    client = http_client or httpx.AsyncClient(timeout=35.0)
 
-    async with httpx.AsyncClient(timeout=35.0) as client:
-        async def _answer(cb_id: str) -> None:
-            await _default_answer_callback(client, settings.telegram_bot_token, cb_id)
+    def _redact(err: Exception) -> str:
+        return str(err).replace(token, "<REDACTED>") if token else str(err)
 
+    async def _answer(cb_id: str) -> None:
+        await _default_answer_callback(client, token, cb_id)
+
+    try:
         while not stop_event.is_set():
             params: dict[str, Any] = {
                 "timeout": 25,
-                "allowed_updates": ["message", "callback_query"],
+                "allowed_updates": json.dumps(["message", "callback_query"]),
             }
             if offset is not None:
                 params["offset"] = offset
 
             try:
                 resp = await client.get(f"{base_url}/getUpdates", params=params)
+                if resp.status_code == 401:
+                    logger.error(
+                        "Telegram getUpdates HTTP 401 Unauthorized — verify TELEGRAM_BOT_TOKEN "
+                        "(check for missing/extra characters); stopping Telegram listener."
+                    )
+                    break
+
                 if resp.status_code == 409:
                     if not conflict_logged:
                         logger.warning(
@@ -218,18 +233,21 @@ async def run_telegram_listener(
                             now_fn=now_fn,
                         )
                     except Exception as exc:
-                        logger.warning("Failed handling Telegram update: %s", exc)
+                        logger.warning("Failed handling Telegram update: %s", _redact(exc))
             except asyncio.CancelledError:
                 raise
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
-                logger.debug("Telegram getUpdates transient error: %s", exc)
+                logger.debug("Telegram getUpdates transient error: %s", _redact(exc))
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=5.0)
                 except asyncio.TimeoutError:
                     continue
             except Exception as exc:
-                logger.warning("Telegram listener error: %s", exc)
+                logger.warning("Telegram listener error: %s", _redact(exc))
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=10.0)
                 except asyncio.TimeoutError:
                     continue
+    finally:
+        if owns_client:
+            await client.aclose()

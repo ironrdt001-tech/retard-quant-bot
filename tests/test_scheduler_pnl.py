@@ -299,3 +299,39 @@ async def test_dashboard_api_pnl_endpoint(
         body = r.json()
         for key in ("24h", "7d", "30d", "lifetime", "equity_inr", "available_cash_inr"):
             assert key in body
+
+
+async def test_telegram_listener_stops_cleanly_on_401_and_encodes_allowed_updates(
+    tmp_path: Path,
+) -> None:
+    import asyncio
+    from src.telegram_listener import run_telegram_listener
+
+    seen_params: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_params.append(dict(request.url.params))
+        return httpx.Response(401, json={"ok": False, "error_code": 401})
+
+    settings = Settings(
+        _env_file=None,
+        db_path=tmp_path / "trades.db",
+        telegram_bot_token="bad-token-truncated",
+        telegram_chat_id="988175612",
+    )
+    storage = SQLiteStorage(settings.db_path)
+    notifier = CaptureNotifier(settings)
+    stop_event = asyncio.Event()
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await asyncio.wait_for(
+                run_telegram_listener(
+                    settings, storage, notifier, stop_event, http_client=client
+                ),
+                timeout=3.0,
+            )
+        assert len(seen_params) == 1
+        assert seen_params[0]["allowed_updates"] == '["message", "callback_query"]'
+    finally:
+        await notifier.aclose()
+        storage.close()
