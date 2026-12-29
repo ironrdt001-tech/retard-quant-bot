@@ -1,0 +1,11 @@
+bse>=3.3.4
+google-genai
+pymupdf
+pydantic>=2.0
+pydantic-settings
+httpx
+rich
+tzdata
+yfinance
+fastapi
+uvicorn

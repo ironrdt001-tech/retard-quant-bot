@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BSE CATALYST DESK</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <script src="https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div class="terminal">
+    <!-- TOP STATUS STRIP (36px) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="desk-title">BSE CATALYST DESK</span>
+        <span class="vdiv"></span>
+        <span id="ist-clock" class="mono top-metric">--:--:-- IST</span>
+        <span id="market-status" class="status-tag tag-muted">CLOSED</span>
+        <span id="nifty-ticker" class="status-tag tag-muted mono">NIFTY —</span>
+        <span class="vdiv"></span>
+        <div class="seg-group" role="group" aria-label="Mode filter">
+          <button class="seg-btn active" data-mode="all" type="button">ALL</button>
+          <button class="seg-btn" data-mode="live" type="button">LIVE</button>
+          <button class="seg-btn" data-mode="replay" type="button">REPLAY</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="top-stat">
+          <span class="stat-label">SCANNED</span>
+          <span id="stat-scanned" class="mono stat-val">0</span>
+        </div>
+        <div class="top-stat">
+          <span class="stat-label">PARSED</span>
+          <span id="stat-parsed" class="mono stat-val">0</span>
+        </div>
+        <div class="top-stat">
+          <span class="stat-label">PASS</span>
+          <span id="stat-passed" class="mono stat-val val-up">0</span>
+        </div>
+        <span class="vdiv"></span>
+        <div class="top-stat">
+          <span class="stat-label">EQUITY</span>
+          <span id="stat-equity-inr" class="mono stat-val">₹25,000.00</span>
+        </div>
+        <div class="top-stat">
+          <span class="stat-label">CASH</span>
+          <span id="stat-cash-inr" class="mono stat-val">₹25,000.00</span>
+        </div>
+        <span class="vdiv"></span>
+        <div class="top-stat">
+          <span class="stat-label">NET P&amp;L</span>
+          <span id="stat-pnl-inr" class="mono stat-val">₹0.00</span>
+          <span id="stat-pnl-pct" class="mono stat-sub">(+0.00%)</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- COMPACT COLLAPSIBLE MARKET NEWS STRIP (RSS ONLY, ZERO GEMINI) -->
+    <div class="news-strip">
+      <div class="news-bar">
+        <button id="news-toggle" class="news-toggle-btn" type="button">NEWS (0) ▾</button>
+        <span id="news-latest-tag" class="badge-rect badge-muted hidden">MACRO</span>
+        <span id="news-latest-title" class="news-latest muted-text">No cached RSS headlines (polls 09:10–15:30 IST).</span>
+      </div>
+      <div id="news-drawer" class="news-drawer hidden"></div>
+    </div>
+
+    <!-- MAIN TILED WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT COLUMN (~62%) -->
+      <section class="col-left">
+        <!-- TOP-LEFT: MARKET CHART (~62% height) -->
+        <div class="pane pane-chart">
+          <div class="pane-bar symbol-bar">
+            <div class="symbol-meta">
+              <span id="chart-company" class="chart-title">SELECT A SCRIP</span>
+              <span id="chart-scrip" class="mono muted-text"></span>
+              <span class="vdiv-sm"></span>
+              <span id="chart-ltp" class="mono chart-ltp">—</span>
+              <span id="chart-chg" class="mono chart-chg">—</span>
+              <span class="vdiv-sm"></span>
+              <span class="meta-kv"><span class="stat-label">REV</span> <span id="chart-rev" class="mono">—</span></span>
+              <span class="meta-kv"><span class="stat-label">TURN</span> <span id="chart-turn" class="mono">—</span></span>
+            </div>
+            <div class="symbol-actions">
+              <div class="tf-group" role="group" aria-label="Timeframe">
+                <button class="tf-btn" data-tf="1m" type="button">1m</button>
+                <button class="tf-btn active" data-tf="5m" type="button">5m</button>
+                <button class="tf-btn" data-tf="15m" type="button">15m</button>
+              </div>
+              <a id="chart-pdf-link" class="action-link disabled" href="#" target="_blank" rel="noopener noreferrer">PDF ↗</a>
+            </div>
+          </div>
+          <div id="chart-container" class="chart-body">
+            <div id="chart-empty" class="chart-overlay">No candle data loaded.</div>
+          </div>
+        </div>
+
+        <!-- BOTTOM-LEFT: BLOTTER & ANALYTICS (~38% height) -->
+        <div class="pane pane-blotter">
+          <div class="pane-bar tab-bar">
+            <div class="tab-group">
+              <button class="tab-btn active" data-btab="positions" type="button">POSITIONS <span id="tab-open-count" class="mono muted-text">(0)</span></button>
+              <button class="tab-btn" data-btab="closed" type="button">CLOSED TRADES <span id="tab-closed-count" class="mono muted-text">(0)</span></button>
+              <button class="tab-btn" data-btab="drift" type="button">DRIFT ANALYTICS</button>
+            </div>
+            <div id="blotter-meta" class="mono muted-text">WR: 0.0%</div>
+          </div>
+
+          <div class="pane-scroll">
+            <!-- POSITIONS & CLOSED TABLE -->
+            <table id="blotter-table" class="desk-table">
+              <thead>
+                <tr>
+                  <th>TIME</th>
+                  <th>SYMBOL</th>
+                  <th class="num">QTY</th>
+                  <th class="num">ENTRY</th>
+                  <th class="num">EXIT / LTP</th>
+                  <th class="num">GROSS %</th>
+                  <th class="num">NET %</th>
+                  <th class="num">NET P&amp;L (₹)</th>
+                  <th>REASON</th>
+                </tr>
+              </thead>
+              <tbody id="blotter-tbody">
+                <tr class="empty-row"><td colspan="9">No open positions.</td></tr>
+              </tbody>
+            </table>
+
+            <!-- DRIFT ANALYTICS TABLE -->
+            <table id="drift-table" class="desk-table hidden">
+              <thead>
+                <tr>
+                  <th>HORIZON</th>
+                  <th class="num">AVG DRIFT %</th>
+                  <th class="num">SAMPLES</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody id="drift-tbody"></tbody>
+            </table>
+
+            <!-- TOP REJECTION REASONS (shown inside Drift tab) -->
+            <table id="rej-table" class="desk-table hidden">
+              <thead>
+                <tr>
+                  <th>REJECTION REASON</th>
+                  <th class="num">COUNT</th>
+                  <th class="num">SHARE %</th>
+                </tr>
+              </thead>
+              <tbody id="rej-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN (~38%): BSE CORPORATE WIRE -->
+      <aside class="pane pane-wire">
+        <div class="pane-bar wire-header">
+          <div class="tab-group">
+            <button class="tab-btn active" data-wfilter="ALL" type="button">ALL</button>
+            <button class="tab-btn" data-wfilter="PASS" type="button">PASS</button>
+            <button class="tab-btn" data-wfilter="ORDER_WIN" type="button">ORDER_WIN</button>
+            <button class="tab-btn" data-wfilter="REJECT" type="button">REJECT</button>
+          </div>
+          <input
+            id="wire-search"
+            class="search-input"
+            type="text"
+            placeholder="Filter company / scrip..."
+            autocomplete="off"
+            spellcheck="false"
+          >
+        </div>
+
+        <div class="wire-colhead">
+          <span>TIME</span>
+          <span>COMPANY / SCRIP</span>
+          <span class="num">VALUE (%REV)</span>
+          <span class="num">PRE-MV</span>
+          <span class="align-right">STATUS</span>
+        </div>
+
+        <div id="wire-list" class="pane-scroll wire-scroll">
+          <div class="wire-empty">Waiting for filings...</div>
+        </div>
+
+        <!-- FIXED FILING INSPECTOR FOOTER -->
+        <div class="inspector">
+          <div class="inspector-head">
+            <span id="insp-title" class="insp-company">FILING INSPECTOR</span>
+            <a id="insp-pdf" class="action-link disabled" href="#" target="_blank" rel="noopener noreferrer">Open BSE PDF</a>
+          </div>
+          <div class="inspector-grid">
+            <div class="insp-kv">
+              <span class="stat-label">CLIENT</span>
+              <span id="insp-client" class="insp-val">—</span>
+            </div>
+            <div class="insp-kv">
+              <span class="stat-label">TIMELINE</span>
+              <span id="insp-timeline" class="mono insp-val">—</span>
+            </div>
+            <div class="insp-kv">
+              <span class="stat-label">ANN. RATIO</span>
+              <span id="insp-ratio" class="mono insp-val">—</span>
+            </div>
+            <div class="insp-kv">
+              <span class="stat-label">REASONS</span>
+              <span id="insp-reasons" class="mono insp-val">—</span>
+            </div>
+          </div>
+          <div id="insp-summary" class="insp-summary">Select any filing from the wire to inspect parsed details and load its chart.</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>

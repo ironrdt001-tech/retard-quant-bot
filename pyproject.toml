@@ -1,0 +1,38 @@
+[project]
+name = "bse-catalyst-bot"
+version = "0.1.0"
+description = "BSE Order-Win Catalyst Paper-Trading Bot (paper trading only)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "bse>=3.3.4",
+    "google-genai",
+    "pymupdf",
+    "pydantic>=2.0",
+    "pydantic-settings",
+    "httpx",
+    "rich",
+    "tzdata",
+    "yfinance",
+    "fastapi",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
