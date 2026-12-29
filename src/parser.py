@@ -18,9 +18,9 @@ from src.models import ParsedCatalyst, RawFiling
 logger = logging.getLogger(__name__)
 
 MIN_TEXT_CHARS = 250
-MAX_TEXT_CHARS = 5000
-MAX_OUTPUT_TOKENS = 512
-MAX_PAGES_TEXT = 6
+MAX_TEXT_CHARS = 20000
+MAX_OUTPUT_TOKENS = 1024
+MAX_PAGES_TEXT = 12
 MAX_RETRIES = 2
 RATE_LIMIT_BACKOFF_SECONDS = 15.0
 
@@ -164,7 +164,9 @@ class CatalystParser:
 
         raise RuntimeError(f"Failed to download PDF from {pdf_url}: {last_err}")
 
-    def _call_gemini_sync(self, contents: Any) -> ParsedCatalyst:
+    def _call_gemini_sync(
+        self, contents: Any, model: str | None = None
+    ) -> ParsedCatalyst:
         client = self._get_genai_client()
         config = types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
@@ -174,7 +176,7 @@ class CatalystParser:
             max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         response = client.models.generate_content(
-            model=self.settings.gemini_model,
+            model=model or self.settings.gemini_model,
             contents=contents,
             config=config,
         )
@@ -184,31 +186,54 @@ class CatalystParser:
         return ParsedCatalyst.model_validate_json(response.text)
 
     async def _call_gemini_with_retry(self, contents: Any) -> ParsedCatalyst:
+        models = self.settings.gemini_model_chain or [self.settings.gemini_model]
         last_err: Exception | None = None
-        rate_limit_retried = False
-        attempt = 0
-        while attempt <= MAX_RETRIES:
-            try:
-                return await asyncio.to_thread(self._call_gemini_sync, contents)
-            except Exception as exc:
-                last_err = exc
-                if _is_rate_limit_error(exc):
-                    if rate_limit_retried:
-                        raise RuntimeError(f"Gemini rate-limited (429): {last_err}") from exc
-                    rate_limit_retried = True
+
+        for rl_pass in range(2):
+            all_rate_limited = True
+            for model in models:
+                attempt = 0
+                while attempt <= MAX_RETRIES:
+                    try:
+                        return await asyncio.to_thread(
+                            self._call_gemini_sync, contents, model
+                        )
+                    except Exception as exc:
+                        last_err = exc
+                        if _is_rate_limit_error(exc):
+                            logger.warning(
+                                "Gemini HTTP 429 on model=%s; trying next fallback model",
+                                model,
+                            )
+                            break  # Move immediately to next model bucket (zero sleep)
+                        all_rate_limited = False
+                        if attempt < MAX_RETRIES:
+                            await self._sleep(1.5 * (2**attempt))
+                            attempt += 1
+                        else:
+                            # Non-429 failure after retries: try next model if any
+                            logger.warning(
+                                "Gemini model=%s failed (%s); trying next model if available",
+                                model,
+                                exc,
+                            )
+                            break
+
+            if all_rate_limited:
+                if rl_pass == 0:
                     logger.warning(
-                        "Gemini HTTP 429 rate limit hit; backing off %.1fs (1 retry max)",
+                        "All Gemini models rate-limited (429) across %s; backing off %.1fs (1 retry pass)",
+                        models,
                         self._rate_limit_backoff_seconds,
                     )
                     await self._sleep(self._rate_limit_backoff_seconds)
-                    attempt += 1
                     continue
-                if attempt < MAX_RETRIES:
-                    await self._sleep(1.5 * (2**attempt))
-                    attempt += 1
-                else:
-                    raise RuntimeError(f"Gemini parsing failed: {last_err}") from exc
-        raise RuntimeError(f"Gemini parsing failed: {last_err}")
+                raise RuntimeError(
+                    f"Gemini rate-limited (429) across {models}: {last_err}"
+                ) from last_err
+            break
+
+        raise RuntimeError(f"Gemini parsing failed: {last_err}") from last_err
 
     async def parse_pdf_bytes(
         self,

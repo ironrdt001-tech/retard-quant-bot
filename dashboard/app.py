@@ -63,7 +63,7 @@ DRIFT_HORIZONS = ("T+15m", "T+1h", "T+2h", "15:15 IST")
 # Optional stop-loss / starting capital defaults read from env
 DEFAULT_INITIAL_SL_PCT = float(os.getenv("INITIAL_STOP_LOSS_PCT", "2.0"))
 DEFAULT_PAPER_CAPITAL_INR = float(os.getenv("PAPER_CAPITAL_INR", "25000.0"))
-DEFAULT_MAX_GEMINI_CALLS = int(os.getenv("MAX_GEMINI_CALLS_PER_DAY", "40"))
+DEFAULT_MAX_GEMINI_CALLS = int(os.getenv("MAX_GEMINI_CALLS_PER_DAY", "0"))
 
 _candle_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 _resolved_symbol_cache: dict[str, str | None] = {}

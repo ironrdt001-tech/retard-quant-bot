@@ -108,7 +108,7 @@ async def test_parser_routes_scanned_pdf_as_multimodal_part(tmp_path: Path) -> N
         await parser.aclose()
 
 
-async def test_parser_truncates_text_to_5000_chars_and_caps_output_tokens(
+async def test_parser_truncates_text_to_20000_chars_and_caps_output_tokens(
     tmp_path: Path,
 ) -> None:
     fake_client = FakeGenAIClient(_sample_parsed())
@@ -116,7 +116,7 @@ async def test_parser_truncates_text_to_5000_chars_and_caps_output_tokens(
     parser = CatalystParser(settings=settings, genai_client=fake_client)
 
     doc = fitz.open()
-    for page_idx in range(4):
+    for page_idx in range(10):
         page = doc.new_page()
         chunk = (
             f"Page {page_idx} binding order contract award value INR 500 crore "
@@ -133,8 +133,59 @@ async def test_parser_truncates_text_to_5000_chars_and_caps_output_tokens(
         contents = call["contents"]
         assert isinstance(contents, str)
         sent_body = contents.split("Filing text:\n", 1)[1]
-        assert len(sent_body) == 5000
-        assert call["config"].max_output_tokens == 512
+        assert len(sent_body) == 20000
+        assert call["config"].max_output_tokens == 1024
+    finally:
+        await parser.aclose()
+
+
+async def test_parser_switches_to_fallback_model_immediately_on_429(
+    tmp_path: Path,
+) -> None:
+    result_obj = _sample_parsed()
+
+    class FallbackModels:
+        def __init__(self) -> None:
+            self.called_models: list[str] = []
+
+        def generate_content(self, **kwargs: Any) -> Any:
+            model = kwargs["model"]
+            self.called_models.append(model)
+            if model == "gemini-3.5-flash-lite":
+                raise RuntimeError("HTTP 429 RESOURCE_EXHAUSTED")
+            return SimpleNamespace(parsed=result_obj, text=result_obj.model_dump_json())
+
+    class FallbackClient:
+        def __init__(self) -> None:
+            self.models = FallbackModels()
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(sec: float) -> None:
+        sleeps.append(sec)
+
+    fake_client = FallbackClient()
+    settings = Settings(
+        _env_file=None,
+        download_dir=tmp_path,
+        gemini_model="gemini-3.5-flash-lite",
+        gemini_fallback_models="gemini-2.5-flash-lite,gemini-2.5-flash",
+    )
+    parser = CatalystParser(
+        settings=settings,
+        genai_client=fake_client,
+        sleep_fn=fake_sleep,
+        rate_limit_backoff_seconds=15.0,
+    )
+    try:
+        parsed = await parser.parse_pdf_bytes(_sample_filing(), _make_pdf_bytes(None))
+        assert parsed.catalyst_type == "ORDER_WIN"
+        assert fake_client.models.called_models == [
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash-lite",
+        ]
+        # Must switch immediately to next model bucket with zero sleep
+        assert sleeps == []
     finally:
         await parser.aclose()
 
@@ -144,10 +195,10 @@ async def test_parser_rate_limit_429_waits_15s_and_retries_once(tmp_path: Path) 
 
     class RateLimitModels:
         def __init__(self) -> None:
-            self.attempts = 0
+            self.called_models: list[str] = []
 
-        def generate_content(self, **_kwargs: Any) -> Any:
-            self.attempts += 1
+        def generate_content(self, **kwargs: Any) -> Any:
+            self.called_models.append(kwargs["model"])
             raise RuntimeError("HTTP 429 RESOURCE_EXHAUSTED")
 
     class RateLimitClient:
@@ -160,7 +211,12 @@ async def test_parser_rate_limit_429_waits_15s_and_retries_once(tmp_path: Path) 
         sleeps.append(sec)
 
     fake_client = RateLimitClient()
-    settings = Settings(_env_file=None, download_dir=tmp_path)
+    settings = Settings(
+        _env_file=None,
+        download_dir=tmp_path,
+        gemini_model="gemini-3.5-flash-lite",
+        gemini_fallback_models="gemini-2.5-flash-lite",
+    )
     parser = CatalystParser(
         settings=settings,
         genai_client=fake_client,
@@ -170,11 +226,90 @@ async def test_parser_rate_limit_429_waits_15s_and_retries_once(tmp_path: Path) 
     try:
         with pytest.raises(RuntimeError, match="429"):
             await parser.parse_pdf_bytes(_sample_filing(), _make_pdf_bytes(None))
-        # Exactly 1 retry (2 total attempts) and a single 15s sleep
-        assert fake_client.models.attempts == 2
+        # Pass 0 tries both models, sleeps 15s once, pass 1 tries both models
+        assert fake_client.models.called_models == [
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash-lite",
+        ]
         assert sleeps == [15.0]
     finally:
         await parser.aclose()
+
+
+async def test_process_filing_allows_unlimited_calls_when_cap_is_zero(
+    tmp_path: Path,
+) -> None:
+    from src.gatekeeper import Gatekeeper
+    from src.main import _process_filing
+    from src.models import GateDecision
+    from src.notifier import Notifier
+    from src.paper_engine import PaperEngine
+    from src.price_provider import PriceProvider
+    from src.storage import SQLiteStorage
+
+    class DummyProvider(PriceProvider):
+        async def get_quote(self, scrip_code: str) -> Any:
+            return None
+
+    class SpyParser:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def parse_filing(self, _filing: RawFiling) -> ParsedCatalyst:
+            self.calls += 1
+            return _sample_parsed()
+
+    settings = Settings(
+        _env_file=None,
+        db_path=tmp_path / "trades.db",
+        download_dir=tmp_path,
+        gemini_api_key="fake-key-for-unit-test",
+        telegram_bot_token="",
+        telegram_chat_id="",
+        max_gemini_calls_per_day=0,
+    )
+    storage = SQLiteStorage(settings.db_path)
+    parser = SpyParser()
+    notifier = Notifier(settings)
+    gk = Gatekeeper(settings)
+    provider = DummyProvider()
+    engine = PaperEngine(settings, provider, storage, notifier)
+    now_ist = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+
+    f_done = _sample_filing()
+    f_new = f_done.model_copy(update={"news_id": "TEST-UNLIM-002"})
+
+    try:
+        for i in range(50):
+            storage.record_gemini_call("2026-12-29", f"PRE-{i}")
+
+        # Already-parsed filing is still deduped
+        storage.save_filing(f_done, mode="live")
+        storage.save_parsed_event(
+            f_done.news_id,
+            _sample_parsed(),
+            GateDecision(passed=False, rejection_reasons=["SMALL_ORDER_RATIO"]),
+        )
+        was_parsed_done, _ = await _process_filing(
+            f_done, "live", settings, storage, provider, parser, gk, notifier, engine,  # type: ignore[arg-type]
+            now_fn=lambda: now_ist,
+        )
+        assert was_parsed_done is False
+        assert parser.calls == 0
+
+        # New filing MUST proceed even with 50 prior calls when cap == 0
+        was_parsed_new, _ = await _process_filing(
+            f_new, "live", settings, storage, provider, parser, gk, notifier, engine,  # type: ignore[arg-type]
+            now_fn=lambda: now_ist,
+        )
+        assert was_parsed_new is True
+        assert parser.calls == 1
+    finally:
+        await engine.shutdown()
+        await notifier.aclose()
+        storage.close()
 
 
 async def test_process_filing_enforces_gemini_daily_cap_and_skips_already_parsed(

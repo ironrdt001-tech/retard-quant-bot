@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     # Gemini API (Google AI Studio)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
-    max_gemini_calls_per_day: int = Field(default=40, ge=1)
+    gemini_fallback_models: str = "gemini-2.5-flash-lite,gemini-2.5-flash"
+    max_gemini_calls_per_day: int = Field(default=0, ge=0)  # 0 = disabled / unlimited
 
     # Cloud / Dashboard Deployment
     cloud_mode: bool = Field(default=False)
@@ -56,6 +57,16 @@ class Settings(BaseSettings):
     trailing_stop_pct: float = Field(default=0.6, gt=0.0)
     paper_capital_inr: float = Field(default=25000.0, gt=0.0)
     max_allocation_pct: float = Field(default=0.50, gt=0.0, le=1.0)
+
+    @property
+    def gemini_model_chain(self) -> list[str]:
+        chain: list[str] = []
+        raw_items = [self.gemini_model, *self.gemini_fallback_models.split(",")]
+        for item in raw_items:
+            name = item.strip()
+            if name and name not in chain:
+                chain.append(name)
+        return chain or [self.gemini_model]
 
     @property
     def paper_capital_per_trade_inr(self) -> float:

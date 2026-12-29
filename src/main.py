@@ -79,29 +79,30 @@ async def _process_filing(
         )
         return False, False
 
-    # Pre-check 2: hard daily Gemini API cap per IST date
+    # Pre-check 2: optional daily Gemini API cap per IST date (0 = unlimited)
     current_ist = (now_fn() if now_fn else datetime.now(IST)).astimezone(IST)
     ist_today = current_ist.strftime("%Y-%m-%d")
-    calls_today = storage.get_gemini_calls_count(ist_today)
-    if calls_today >= settings.max_gemini_calls_per_day:
-        logger.warning(
-            "GEMINI_DAILY_CAP reached (%d/%d) — skipping %s (%s)",
-            calls_today,
-            settings.max_gemini_calls_per_day,
-            filing.company_name,
-            filing.scrip_code,
-        )
-        if gemini_cap_notified is None or ist_today not in gemini_cap_notified:
-            if gemini_cap_notified is not None:
-                gemini_cap_notified.add(ist_today)
-            await notifier.send_message(
-                (
-                    f"<b>GEMINI_DAILY_CAP REACHED ({calls_today}/{settings.max_gemini_calls_per_day})</b>\n"
-                    f"Skipping further Gemini PDF parses on {ist_today} to protect API credits."
-                ),
-                title="Gemini Daily Cap",
+    if settings.max_gemini_calls_per_day > 0:
+        calls_today = storage.get_gemini_calls_count(ist_today)
+        if calls_today >= settings.max_gemini_calls_per_day:
+            logger.warning(
+                "GEMINI_DAILY_CAP reached (%d/%d) — skipping %s (%s)",
+                calls_today,
+                settings.max_gemini_calls_per_day,
+                filing.company_name,
+                filing.scrip_code,
             )
-        return False, False
+            if gemini_cap_notified is None or ist_today not in gemini_cap_notified:
+                if gemini_cap_notified is not None:
+                    gemini_cap_notified.add(ist_today)
+                await notifier.send_message(
+                    (
+                        f"<b>GEMINI_DAILY_CAP REACHED ({calls_today}/{settings.max_gemini_calls_per_day})</b>\n"
+                        f"Skipping further Gemini PDF parses on {ist_today} to protect API credits."
+                    ),
+                    title="Gemini Daily Cap",
+                )
+            return False, False
 
     try:
         storage.record_gemini_call(ist_today, filing.news_id)
@@ -276,12 +277,18 @@ async def run_live(
                 except NotImplementedError:
                     signal.signal(sig, lambda _s, _f: stop_event.set())
 
+    cap_label = (
+        f"{settings.max_gemini_calls_per_day}/day"
+        if settings.max_gemini_calls_per_day > 0
+        else "unlimited"
+    )
     logger.info(
-        "Live Paper-Trading Mode started (poll=%ss, provider=%s, db=%s, gemini_cap=%d/day)",
+        "Live Paper-Trading Mode started (poll=%ss, provider=%s, db=%s, gemini_cap=%s, models=%s)",
         settings.poll_interval_seconds,
         settings.price_provider,
         settings.db_path,
-        settings.max_gemini_calls_per_day,
+        cap_label,
+        ",".join(settings.gemini_model_chain),
     )
 
     was_open: bool | None = None
