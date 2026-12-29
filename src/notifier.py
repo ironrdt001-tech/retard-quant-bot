@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import logging
+from typing import Any
 
 import httpx
 from rich.console import Console
@@ -26,7 +27,12 @@ class Notifier:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def send_message(self, text_html: str, title: str = "Alert") -> bool:
+    async def send_message(
+        self,
+        text_html: str,
+        title: str = "Alert",
+        reply_markup: dict[str, Any] | None = None,
+    ) -> bool:
         if not self.settings.telegram_enabled:
             self.console.print(
                 Panel(text_html, title=f"[DRY-RUN] {title}", border_style="cyan")
@@ -34,12 +40,14 @@ class Notifier:
             return True
 
         url = f"https://api.telegram.org/bot{self.settings.telegram_bot_token}/sendMessage"
-        payload = {
+        payload: dict[str, Any] = {
             "chat_id": self.settings.telegram_chat_id,
             "text": text_html,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
         try:
             resp = await self._client.post(url, json=payload)
             resp.raise_for_status()

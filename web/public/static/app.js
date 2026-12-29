@@ -4,6 +4,7 @@
 
   const state = {
     mode: "all",
+    pnlWindow: "24h",
     interval: "5m",
     blotterTab: "positions",
     wireFilter: "ALL",
@@ -337,8 +338,10 @@
       cashEl.textContent = fmtInr(cashInr, false);
     }
 
-    const pnlInr = s.total_net_pnl_inr ?? 0;
-    const avgPct = s.avg_net_return_pct ?? 0;
+    const pnlReport = data.pnl;
+    const winStats = pnlReport && pnlReport[state.pnlWindow] ? pnlReport[state.pnlWindow] : null;
+    const pnlInr = winStats ? (winStats.net_pnl_inr ?? 0) : (s.total_net_pnl_inr ?? 0);
+    const avgPct = winStats ? (winStats.net_return_pct ?? 0) : (s.avg_net_return_pct ?? 0);
     const pnlEl = el("stat-pnl-inr");
     pnlEl.textContent = fmtInr(pnlInr, true);
     pnlEl.className = `mono stat-val ${clsBySign(pnlInr)}`;
@@ -346,6 +349,11 @@
     const pctEl = el("stat-pnl-pct");
     pctEl.textContent = `(${fmtPct(avgPct)})`;
     pctEl.className = `mono stat-sub ${clsBySign(avgPct)}`;
+    if (winStats) {
+      const tip = `${state.pnlWindow.toUpperCase()} | ${winStats.trades} closed | WR ${winStats.win_rate_pct.toFixed(1)}%`;
+      pnlEl.title = tip;
+      pctEl.title = tip;
+    }
   }
 
   function renderBlotter(data) {
@@ -712,6 +720,16 @@
         if (state.data) renderNews(state.data);
       });
     }
+
+    // PnL window toggle (24H | 7D | 30D | LIFE)
+    document.querySelectorAll(".seg-btn[data-pnl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".seg-btn[data-pnl]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.pnlWindow = btn.dataset.pnl;
+        if (state.data) renderTopBar(state.data);
+      });
+    });
 
     // Mode toggle (ALL | LIVE | REPLAY)
     document.querySelectorAll(".seg-btn[data-mode]").forEach((btn) => {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BSE CATALYST DESK</title>
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=4">
   <script src="https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -49,6 +49,12 @@
         </div>
         <span class="vdiv"></span>
         <div class="top-stat">
+          <div class="seg-group pnl-seg" role="group" aria-label="PnL window">
+            <button class="seg-btn active" data-pnl="24h" type="button">24H</button>
+            <button class="seg-btn" data-pnl="7d" type="button">7D</button>
+            <button class="seg-btn" data-pnl="30d" type="button">30D</button>
+            <button class="seg-btn" data-pnl="lifetime" type="button">LIFE</button>
+          </div>
           <span class="stat-label">NET P&amp;L</span>
           <span id="stat-pnl-inr" class="mono stat-val">₹0.00</span>
           <span id="stat-pnl-pct" class="mono stat-sub">(+0.00%)</span>
@@ -218,6 +224,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

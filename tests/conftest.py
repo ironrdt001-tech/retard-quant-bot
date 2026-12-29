@@ -18,6 +18,8 @@ def _disable_live_external_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DASHBOARD_PASSWORD", "")
     monkeypatch.setenv("RUN_BOT_IN_APP", "false")
     monkeypatch.setenv("CLOUD_MODE", "false")
+    monkeypatch.delenv("RAILWAY_VOLUME_MOUNT_PATH", raising=False)
+    monkeypatch.delenv("DB_PATH", raising=False)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     clear_session_cache()
     clear_news_cache()

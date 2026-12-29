@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 
 from src.market_session import get_cached_session_status, is_within_trading_window
 from src.news_fetcher import fetch_market_news, get_cached_news_readonly
+from src.pnl_reporter import get_pnl_report_from_db
 
 IST = ZoneInfo("Asia/Kolkata")
 IST_OFFSET_SECONDS = 5 * 3600 + 30 * 60
@@ -46,6 +47,9 @@ def _get_db_path() -> Path:
     if raw:
         p = Path(raw)
         return p if p.is_absolute() else BASE_DIR / p
+    mount = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "").strip()
+    if mount:
+        return Path(mount) / "trades.db"
     return BASE_DIR / "data" / "trades.db"
 
 
@@ -297,6 +301,15 @@ async def get_news() -> dict[str, Any]:
     }
 
 
+@app.get("/api/pnl")
+async def get_pnl() -> dict[str, Any]:
+    return get_pnl_report_from_db(
+        _get_db_path(),
+        base_capital_inr=DEFAULT_PAPER_CAPITAL_INR,
+        now=datetime.now(IST),
+    )
+
+
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(WEB_PUBLIC_DIR / "index.html")
@@ -317,6 +330,11 @@ async def get_state(
         await fetch_market_news(now=now_ist)
         if in_trading_window
         else get_cached_news_readonly()
+    )
+    pnl_report = get_pnl_report_from_db(
+        _get_db_path(),
+        base_capital_inr=DEFAULT_PAPER_CAPITAL_INR,
+        now=now_ist,
     )
 
     conn = _connect_ro()
@@ -344,6 +362,7 @@ async def get_state(
             "positions": [],
             "wire": [],
             "news": news_items,
+            "pnl": pnl_report,
             "bot_status": {
                 "ist_now_iso": now_ist.isoformat(),
                 "ist_clock": now_ist.strftime("%H:%M:%S"),
@@ -700,6 +719,7 @@ async def get_state(
             "positions": positions,
             "wire": wire,
             "news": news_items,
+            "pnl": pnl_report,
             "bot_status": {
                 "ist_now_iso": now_ist.isoformat(),
                 "ist_clock": now_ist.strftime("%H:%M:%S"),

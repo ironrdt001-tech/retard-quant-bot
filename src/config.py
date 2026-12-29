@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -57,6 +58,21 @@ class Settings(BaseSettings):
     trailing_stop_pct: float = Field(default=0.6, gt=0.0)
     paper_capital_inr: float = Field(default=25000.0, gt=0.0)
     max_allocation_pct: float = Field(default=0.50, gt=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _resolve_db_path(self) -> "Settings":
+        if (
+            "db_path" not in self.model_fields_set
+            and not os.environ.get("DB_PATH", "").strip()
+        ):
+            mount = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "").strip()
+            if mount:
+                self.db_path = Path(mount) / "trades.db"
+        try:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return self
 
     @property
     def gemini_model_chain(self) -> list[str]:

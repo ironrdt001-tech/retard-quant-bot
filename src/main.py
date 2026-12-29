@@ -29,7 +29,9 @@ from src.paper_engine import PaperEngine
 from src.parser import CatalystParser
 from src.poller import BSEPoller
 from src.price_provider import PriceProvider, create_price_provider, get_nifty_change_pct
+from src.scheduler import run_scheduler_loop
 from src.storage import SQLiteStorage, Storage
+from src.telegram_listener import run_telegram_listener
 
 console = Console()
 logger = logging.getLogger("bse_catalyst_bot")
@@ -296,6 +298,16 @@ async def run_live(
     closed_reason_logged_date: str | None = None
     gemini_cap_notified: set[str] = set()
 
+    # Background scheduled Telegram heartbeats & interactive command listener
+    scheduler_task = asyncio.create_task(
+        run_scheduler_loop(settings, storage, notifier, stop_event, now_fn=clock)
+    )
+    listener_task: asyncio.Task[None] | None = None
+    if settings.telegram_enabled:
+        listener_task = asyncio.create_task(
+            run_telegram_listener(settings, storage, notifier, stop_event, now_fn=clock)
+        )
+
     try:
         while not stop_event.is_set():
             now_ist = clock().astimezone(IST)
@@ -376,6 +388,13 @@ async def run_live(
             except asyncio.TimeoutError:
                 continue
     finally:
+        stop_event.set()
+        bg_tasks = [scheduler_task]
+        if listener_task is not None:
+            bg_tasks.append(listener_task)
+        for task in bg_tasks:
+            task.cancel()
+        await asyncio.gather(*bg_tasks, return_exceptions=True)
         await paper_engine.shutdown()
         await parser.aclose()
         await notifier.aclose()

@@ -44,6 +44,20 @@ class Storage(ABC):
         """Record a Gemini API call for `ist_date` and return updated daily count."""
 
     @abstractmethod
+    def has_notification(self, notif_key: str) -> bool:
+        """Return True if a scheduled notification key was already sent."""
+
+    @abstractmethod
+    def record_notification(
+        self, notif_key: str, sent_at: datetime | None = None
+    ) -> None:
+        """Persist a sent scheduled notification key to prevent duplicates."""
+
+    @abstractmethod
+    def count_filings_on_date(self, ist_date: str, mode: str = "live") -> int:
+        """Return count of filings disseminated on `ist_date` (YYYY-MM-DD) for `mode`."""
+
+    @abstractmethod
     def has_passed_or_traded_today(
         self,
         scrip_code: str,
@@ -172,6 +186,11 @@ class SQLiteStorage(Storage):
                     called_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS sent_notifications (
+                    notif_key TEXT PRIMARY KEY,
+                    sent_at TEXT NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_filings_scrip ON filings (scrip_code);
                 CREATE INDEX IF NOT EXISTS idx_trades_status ON paper_trades (status);
                 CREATE INDEX IF NOT EXISTS idx_snapshots_news ON price_snapshots (news_id);
@@ -205,6 +224,29 @@ class SQLiteStorage(Storage):
                 (ist_date, news_id, now_utc),
             )
         return self.get_gemini_calls_count(ist_date)
+
+    def has_notification(self, notif_key: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM sent_notifications WHERE notif_key = ?", (notif_key,)
+        ).fetchone()
+        return row is not None
+
+    def record_notification(
+        self, notif_key: str, sent_at: datetime | None = None
+    ) -> None:
+        ts = (sent_at or datetime.now(timezone.utc)).isoformat()
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO sent_notifications (notif_key, sent_at) VALUES (?, ?)",
+                (notif_key, ts),
+            )
+
+    def count_filings_on_date(self, ist_date: str, mode: str = "live") -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) FROM filings WHERE mode = ? AND disseminated_at LIKE ?",
+            (mode, f"{ist_date}%"),
+        ).fetchone()
+        return int(row[0] or 0)
 
     def has_passed_or_traded_today(
         self,
