@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -36,7 +37,8 @@ IST = ZoneInfo("Asia/Kolkata")
 IST_OFFSET_SECONDS = 5 * 3600 + 30 * 60
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+WEB_PUBLIC_DIR = BASE_DIR / "web" / "public"
+STATIC_DIR = WEB_PUBLIC_DIR / "static"
 
 
 def _get_db_path() -> Path:
@@ -139,8 +141,8 @@ app = FastAPI(title="BSE Catalyst Desk", docs_url=None, redoc_url=None, lifespan
 
 @app.middleware("http")
 async def basic_auth_middleware(request: Request, call_next: Any) -> Response:
-    # Always allow Railway healthchecks and wake-up pings unauthenticated
-    if request.url.path == "/health":
+    # Always allow CORS preflight and Railway healthchecks unauthenticated
+    if request.method == "OPTIONS" or request.url.path == "/health":
         return await call_next(request)
 
     expected_password = os.environ.get("DASHBOARD_PASSWORD", "").strip()
@@ -164,6 +166,20 @@ async def basic_auth_middleware(request: Request, call_next: Any) -> Response:
         headers={"WWW-Authenticate": 'Basic realm="BSE Catalyst Desk"'},
     )
 
+
+_raw_origins = os.environ.get("ALLOWED_ORIGINS", "").strip()
+_allowed_origins = (
+    [o.strip() for o in _raw_origins.split(",") if o.strip()]
+    if _raw_origins
+    else ["*"]
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials="*" not in _allowed_origins,
+    allow_methods=["GET", "HEAD", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -283,7 +299,7 @@ async def get_news() -> dict[str, Any]:
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(WEB_PUBLIC_DIR / "index.html")
 
 
 @app.get("/api/state")

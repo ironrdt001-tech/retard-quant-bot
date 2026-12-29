@@ -221,7 +221,8 @@
 
     try {
       const resp = await fetch(
-        `/api/candles/${encodeURIComponent(scrip)}?interval=${encodeURIComponent(state.interval)}`
+        `/api/candles/${encodeURIComponent(scrip)}?interval=${encodeURIComponent(state.interval)}`,
+        { credentials: "same-origin" }
       );
       if (scrip !== state.selectedScrip) return; // stale response guard
 
@@ -607,7 +608,9 @@
 
   async function pollState() {
     try {
-      const resp = await fetch(`/api/state?mode=${encodeURIComponent(state.mode)}`);
+      const resp = await fetch(`/api/state?mode=${encodeURIComponent(state.mode)}`, {
+        credentials: "same-origin",
+      });
       if (!resp.ok) return;
       const data = await resp.json();
       state.data = data;

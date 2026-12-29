@@ -11,6 +11,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY dashboard ./dashboard
+COPY web/public ./web/public
 COPY run_cloud.py ./run_cloud.py
 COPY data/fundamentals.csv ./data/fundamentals.csv
 
